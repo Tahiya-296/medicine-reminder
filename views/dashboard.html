@@ -141,6 +141,13 @@
 
     <div id="medicineList"></div>
 
+    <details id="reminderHistory">
+        <summary>Reminder history</summary>
+        <p id="reminderHistoryStatus" role="status"></p>
+        <ul id="reminderHistoryEntries"></ul>
+        <button type="button" id="olderReminders" hidden>Load older reminders</button>
+    </details>
+
 
     <!-- ================= LOGOUT ================= -->
 
@@ -164,10 +171,10 @@
 let editingMedicineId = null;
 
 
-// This remembers which medicines already showed
-// a reminder during the current dashboard session.
-
-let remindersShown = new Set();
+const remindersShown = new Set();
+const remindersHandled = new Set();
+const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let reminderCheckRunning = false;
 let csrfToken = null;
 
 async function getCsrfToken() {
@@ -194,9 +201,7 @@ async function getCsrfToken() {
 // GET TODAY'S DATE
 // ======================================================
 
-function getTodayDate() {
-
-    const today = new Date();
+function getTodayDate(today = new Date()) {
 
     const year =
         today.getFullYear();
@@ -307,6 +312,14 @@ async function loadMedicines() {
                 const dates = document.createElement("p");
                 dates.textContent = `📅 ${medicine.startDate ?? ""} → ${medicine.endDate ?? ""}`;
                 info.appendChild(dates);
+
+                const calendarDownload = document.createElement("a");
+                calendarDownload.className = "calendar-download-btn";
+                calendarDownload.href = `/medicines/${encodeURIComponent(medicine._id)}/calendar.ics`;
+                calendarDownload.download = "medicine-reminder.ics";
+                calendarDownload.textContent = "Download Calendar Reminder";
+                info.appendChild(calendarDownload);
+
                 card.appendChild(info);
 
                 const actions = document.createElement("div");
@@ -378,257 +391,135 @@ async function loadMedicines() {
 // CHECK REMINDERS
 // ======================================================
 
-async function checkReminders() {
-
-    try {
-
-        const response =
-            await fetch("/getMedicines");
-
-
-        if (!response.ok) {
-
-            return;
-
-        }
-
-
-        const medicines =
-            await response.json();
-
-
-        const now =
-            new Date();
-
-
-        const today =
-            getTodayDate();
-
-
-        const currentHour =
-            now.getHours();
-
-
-        const currentMinute =
-            now.getMinutes();
-
-
-        const currentMinutes =
-            currentHour * 60 +
-            currentMinute;
-
-
-        medicines.forEach(
-            (medicine) => {
-
-
-                // ==================================================
-                // CHECK MEDICINE DATE RANGE
-                // ==================================================
-
-                if (
-                    today < medicine.startDate ||
-                    today > medicine.endDate
-                ) {
-
-                    return;
-
-                }
-
-
-                // ==================================================
-                // CHECK IF ALREADY TAKEN TODAY
-                // ==================================================
-
-                if (
-                    medicine.taken &&
-                    medicine.lastTakenDate === today
-                ) {
-
-                    return;
-
-                }
-
-
-                // ==================================================
-                // MEDICINE TIME
-                // ==================================================
-
-                const [
-                    medicineHour,
-                    medicineMinute
-                ] =
-                    medicine.medicineTime
-                        .split(":")
-                        .map(Number);
-
-
-                const scheduledMinutes =
-                    medicineHour * 60 +
-                    medicineMinute;
-
-
-                // ==================================================
-                // CHECK WHETHER TIME HAS ARRIVED
-                // ==================================================
-
-                if (
-                    currentMinutes >=
-                    scheduledMinutes
-                ) {
-
-
-                    // ==================================================
-                    // PREVENT REPEATED POPUPS
-                    // ==================================================
-
-                    const reminderId =
-                        medicine._id +
-                        "-" +
-                        today;
-
-
-                    if (
-                        remindersShown.has(
-                            reminderId
-                        )
-                    ) {
-
-                        return;
-
-                    }
-
-
-                    remindersShown.add(
-                        reminderId
-                    );
-
-
-                    // ==================================================
-                    // SHOW REMINDER
-                    // ==================================================
-
-                    alert(
-                        "💊 Medicine Reminder!\n\n" +
-                        "It is time to take " +
-                        medicine.medicineName +
-                        "."
-                    );
-
-                }
-
-            }
-        );
-
-
-    } catch (error) {
-
-        console.log(
-            "Reminder error:",
-            error
-        );
-
-    }
-
-}
-
-
-// ======================================================
-// EDIT MEDICINE
-// ======================================================
-
-function editMedicine(
-    id,
-    name,
-    time,
-    startDate,
-    endDate
-) {
-
-    editingMedicineId = id;
-
-
-    document.querySelector(
-        'input[name="medicineName"]'
-    ).value = name;
-
-
-    document.querySelector(
-        'input[name="medicineTime"]'
-    ).value = time;
-
-
-    document.querySelector(
-        'input[name="startDate"]'
-    ).value = startDate;
-
-
-    document.querySelector(
-        'input[name="endDate"]'
-    ).value = endDate;
-
-
-    document.getElementById(
-        "submitButton"
-    ).innerText =
-        "Update Medicine";
-
-}
-
-
-// ======================================================
-// DELETE MEDICINE
-// ======================================================
-
-async function deleteMedicine(id) {
-
-    if (
-        !confirm(
-            "Delete this medicine?"
-        )
-    ) {
-
+const historyPanel = document.getElementById("reminderHistory");
+const historyEntries = document.getElementById("reminderHistoryEntries");
+const historyStatus = document.getElementById("reminderHistoryStatus");
+const olderReminders = document.getElementById("olderReminders");
+let nextHistoryPage = null;
+let historyLoading = false;
+
+async function loadReminderHistory(before = null) {
+    if (historyLoading) {
         return;
-
     }
-
+    historyLoading = true;
+    olderReminders.disabled = true;
+    historyStatus.textContent = "Loading reminder history…";
 
     try {
-
-        const response =
-            await fetch(
-                "/deleteMedicine/" + id,
-                {
-                    method: "DELETE",
-                    headers: {
-                        "X-CSRF-Token": await getCsrfToken()
-                    }
-                }
-            );
-
-
-        if (response.ok) {
-
-            loadMedicines();
-
-        } else {
-
-            alert(
-                "Failed to delete medicine."
-            );
-
+        const params = before ? "?" + new URLSearchParams({ before }) : "";
+        const response = await fetch("/reminder-events" + params);
+        if (!response.ok) {
+            throw new Error("History request failed.");
         }
-
+        const { events, nextBefore } = await response.json();
+        if (!before) {
+            historyEntries.replaceChildren();
+        }
+        for (const event of events) {
+            const item = document.createElement("li");
+            const triggered = new Date(event.triggeredAt).toLocaleString();
+            item.textContent = event.medicineName + " · Scheduled " + event.scheduledDate + " "
+                + event.scheduledTime + " (" + event.timeZone + ") · Triggered " + triggered;
+            historyEntries.appendChild(item);
+        }
+        nextHistoryPage = nextBefore;
+        olderReminders.hidden = !nextBefore;
+        historyStatus.textContent = historyEntries.children.length ? "" : "No reminders have been logged yet.";
     } catch (error) {
+        historyStatus.textContent = "Unable to load reminder history.";
+    } finally {
+        historyLoading = false;
+        olderReminders.disabled = false;
+    }
+}
 
-        console.log(error);
+historyPanel.addEventListener("toggle", () => {
+    if (historyPanel.open) {
+        loadReminderHistory();
+    }
+});
+olderReminders.addEventListener("click", () => loadReminderHistory(nextHistoryPage));
 
-        alert(
-            "Failed to delete medicine."
-        );
-
+async function showDueReminder(medicine, today) {
+    const reminderId = [medicine._id, today, medicine.medicineTime].join("/");
+    if (remindersHandled.has(reminderId)) {
+        return false;
     }
 
+    let newlyRecorded = false;
+    try {
+        const response = await fetch("/medicines/" + encodeURIComponent(medicine._id) + "/reminder-events", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-Token": await getCsrfToken()
+            },
+            body: JSON.stringify({
+                scheduledDate: today,
+                scheduledTime: medicine.medicineTime,
+                timeZone: browserTimeZone
+            })
+        });
+        if (response.status >= 500) {
+            throw new Error("Reminder history is temporarily unavailable.");
+        }
+        if (!response.ok) {
+            return false;
+        }
+        remindersHandled.add(reminderId);
+        newlyRecorded = response.status === 201;
+        if (!newlyRecorded) {
+            return false;
+        }
+    } catch (error) {
+        // Keep the popup available and retry saving on the next check.
+        console.warn("Could not save reminder history:", error.message);
+    }
+
+    if (!remindersShown.has(reminderId)) {
+        remindersShown.add(reminderId);
+        alert("💊 Medicine Reminder!\n\nIt is time to take " + medicine.medicineName + ".");
+    }
+    return newlyRecorded;
+}
+
+async function checkReminders() {
+    if (reminderCheckRunning) {
+        return;
+    }
+    reminderCheckRunning = true;
+
+    try {
+        const response = await fetch("/getMedicines");
+        if (!response.ok) {
+            return;
+        }
+
+        const medicines = await response.json();
+        let historyChanged = false;
+        for (const medicine of medicines) {
+            const now = new Date();
+            const today = getTodayDate(now);
+            const localTime = String(now.getHours()).padStart(2, "0") + ":"
+                + String(now.getMinutes()).padStart(2, "0");
+            if (today < medicine.startDate || today > medicine.endDate || localTime < medicine.medicineTime) {
+                continue;
+            }
+            if (medicine.taken && medicine.lastTakenDate === today) {
+                continue;
+            }
+            const recorded = await showDueReminder(medicine, today);
+            historyChanged = recorded || historyChanged;
+        }
+        if (historyChanged && historyPanel.open) {
+            loadReminderHistory();
+        }
+    } catch (error) {
+        console.log("Reminder error:", error);
+    } finally {
+        reminderCheckRunning = false;
+    }
 }
 
 
@@ -646,8 +537,10 @@ async function takeMedicine(id) {
                 {
                     method: "PUT",
                     headers: {
+                        "Content-Type": "application/json",
                         "X-CSRF-Token": await getCsrfToken()
-                    }
+                    },
+                    body: JSON.stringify({ timeZone: browserTimeZone })
                 }
             );
 

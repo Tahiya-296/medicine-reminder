@@ -38,15 +38,16 @@ This project provides an easy solution by allowing users to manage their medicin
 - Delete Reminder
 - View Reminder List
 - Mark Medicine as Taken
+- Persistent reminder-event history
+- iCalendar export for a medicine schedule
 
-## Future Features
+## Run and submit the project
 
-- Email Reminder
-- SMS Notification
-- Mobile Responsive Design
-- Admin Dashboard
-- Medicine History
-- Dark Mode
+- [Deployment and usage guide](DEPLOYMENT_AND_USAGE.md)
+- [Data models and API routes](API_AND_DATA.md)
+- [Three-layer architecture](Project_Evidence/ARCHITECTURE_DIAGRAM.md) and [optional Admin proposal](Project_Evidence/ADMIN_ROLE_PROPOSAL.md)
+- [Formal testing report](Project_Evidence/FINAL_TEST_REPORT.md) and [reminder accuracy observations](Project_Evidence/REMINDER_ACCURACY_TEST.md)
+- [Advanced feature status](ADVANCED_FEATURE_STATUS.md)
 
 ---
 
@@ -92,7 +93,6 @@ medicine-reminder/
 │
 ├── public/
 ├── views/
-├── routes/
 ├── models/
 ├── package.json
 ├── server.js
@@ -104,10 +104,10 @@ medicine-reminder/
 
 - Express.js Framework
 - MongoDB Database
-- MVC Folder Structure
+- Express serves HTML pages and defines HTTP routes in `server.js`.
 
 ---
 
 # Goal
 
-To develop a complete Medicine Reminder web application that demonstrates CRUD operations, authentication, and database integration using the MERN backend technologies.
+To demonstrate medicine scheduling, authentication, CRUD operations, reminder logging, and database integration using Node.js, Express, and MongoDB.

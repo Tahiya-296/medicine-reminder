@@ -1,0 +1,37 @@
+Command: npm test -- --no-color
+Baseline Git HEAD: a30cfb14a70e175445f7a0f89aa90872ab3a83b7
+Node: v24.18.0
+MongoDB: db version v8.2.6
+Source version (Git blob hashes):
+c8abc54a471535ca24651dac16762a869643dee4  package.json
+7188aab98bb7a19ac6ef8884d9de53aa8543b9c9  package-lock.json
+0338285ea9031da7054b3ff66968342f666d2c84  server.js
+7aacdd38aa1ed8cfb1804b4bea5d96ced3721105  calendar.js
+bc20d73fc5622368c9e1c0092b0df8f1d4569172  reminders.js
+a89e7fd875c6ce8fec5a0bcde5e2383f7d878efe  models/Medicine.js
+6d76986387c4a1c2afa51ed3ebf7ac440e240aeb  models/ReminderEvent.js
+bdf42c32ce2e39b242b5ade13d8986531912e92d  models/User.js
+e190eb3c3887f0671ad9c16f7610f2121b20e7fe  views/dashboard.html
+efc1095341a2dfcaee779366db7e1ec9581b2112  public/style.css
+931a783dddfed36b8f0d3998881141f47de0beb9  tests/api.test.js
+9a841f064caec7fb1cd68a5dce766846e8144354  tests/reminders.test.js
+dd4fdaa36e040541cb12a9238ed0758a735465fd  jest.config.js
+
+> medicine-reminder@1.0.0 test
+> jest --runInBand --no-color
+
+(node:9032) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9032) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
+(node:9032) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
+(node:9032) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
+(node:9032) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
+(node:9032) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
+(node:9032) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
+
+Test Suites: 2 passed, 2 total
+Tests:       27 passed, 27 total
+Snapshots:   0 total
+Time:        23.037 s, estimated 302 s
+Ran all test suites.
+Exit code: 0

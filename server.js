@@ -10,6 +10,9 @@ const MongoStore = require("connect-mongo").default;
 
 const User = require("./models/User");
 const Medicine = require("./models/Medicine");
+const ReminderEvent = require("./models/ReminderEvent");
+const createMedicineCalendar = require("./calendar");
+const { getLocalDateTime, getDueOccurrence, recordReminderEvent } = require("./reminders");
 
 const app = express();
 const sessionSecret = process.env.SESSION_SECRET;
@@ -89,7 +92,16 @@ function validateMedicineInput(body) {
         return { error: "Medicine name must be 120 characters or fewer." };
     }
 
-    if (typeof body.medicineTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(body.medicineTime)) {
+    const schedule = validateMedicineSchedule(body);
+    if (schedule.error) {
+        return schedule;
+    }
+
+    return { value: { medicineName, ...schedule.value } };
+}
+
+function validateMedicineSchedule({ medicineTime, startDate, endDate }) {
+    if (typeof medicineTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(medicineTime)) {
         return { error: "Medicine time must use the 24-hour HH:MM format." };
     }
 
@@ -102,26 +114,19 @@ function validateMedicineInput(body) {
         return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
     };
 
-    if (!isValidDate(body.startDate)) {
+    if (!isValidDate(startDate)) {
         return { error: "Start date must be a valid date in YYYY-MM-DD format." };
     }
 
-    if (!isValidDate(body.endDate)) {
+    if (!isValidDate(endDate)) {
         return { error: "End date must be a valid date in YYYY-MM-DD format." };
     }
 
-    if (body.endDate < body.startDate) {
+    if (endDate < startDate) {
         return { error: "End date cannot be earlier than start date." };
     }
 
-    return {
-        value: {
-            medicineName,
-            medicineTime: body.medicineTime,
-            startDate: body.startDate,
-            endDate: body.endDate
-        }
-    };
+    return { value: { medicineTime, startDate, endDate } };
 }
 
 function validateMedicineId(id, res) {
@@ -300,6 +305,105 @@ app.get("/getMedicines", requireApiAuth, async (req, res) => {
     }
 });
 
+// ================= REMINDER HISTORY =================
+app.get("/reminder-events", requireApiAuth, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const filter = { userId: req.session.userId };
+    if (req.query.before !== undefined) {
+        if (!validateMedicineId(req.query.before, res)) {
+            return;
+        }
+        filter._id = { $lt: req.query.before };
+    }
+
+    try {
+        const events = await ReminderEvent.find(filter)
+            .sort({ _id: -1 })
+            .limit(51)
+            .select("medicineId medicineName scheduledDate scheduledTime timeZone triggeredAt status")
+            .lean();
+        const nextBefore = events.length > 50 ? String(events[49]._id) : null;
+        return res.json({ events: events.slice(0, 50), nextBefore });
+    } catch (error) {
+        console.error("Unable to read reminder history:", error.name);
+        return res.status(500).json({ error: "Unable to read reminder history." });
+    }
+});
+
+app.post("/medicines/:id/reminder-events", requireApiAuth, requireCsrfToken, async (req, res) => {
+    if (!validateMedicineId(req.params.id, res)) {
+        return;
+    }
+
+    const triggeredAt = new Date();
+    const { timeZone, scheduledDate, scheduledTime } = req.body || {};
+    const local = getLocalDateTime(triggeredAt, timeZone);
+    if (!local || typeof scheduledDate !== "string" || typeof scheduledTime !== "string") {
+        return res.status(400).json({ error: "A scheduled date, time, and valid time zone are required." });
+    }
+
+    try {
+        const userId = req.session.userId;
+        const medicine = await Medicine.findOne({ _id: req.params.id, userId }).lean();
+        if (!medicine) {
+            return res.status(404).json({ error: "Medicine not found." });
+        }
+        if (validateMedicineSchedule(medicine).error) {
+            return res.status(422).json({ error: "The medicine schedule is invalid." });
+        }
+
+        const occurrence = getDueOccurrence(medicine, local);
+        if (!occurrence || occurrence.scheduledDate !== scheduledDate || occurrence.scheduledTime !== scheduledTime) {
+            return res.status(409).json({ error: "This reminder occurrence is no longer available or is not due." });
+        }
+
+        const created = await recordReminderEvent(ReminderEvent, {
+            userId,
+            medicineId: medicine._id,
+            medicineName: medicine.medicineName,
+            ...occurrence,
+            triggeredAt,
+            status: "triggered"
+        });
+        return res.status(created ? 201 : 200).json({ created });
+    } catch (error) {
+        console.error("Unable to record reminder:", error.name);
+        return res.status(500).json({ error: "Unable to record reminder." });
+    }
+});
+
+// ================= DOWNLOAD MEDICINE CALENDAR =================
+app.get("/medicines/:id/calendar.ics", (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+}, requireApiAuth, async (req, res) => {
+    try {
+        if (!validateMedicineId(req.params.id, res)) {
+            return;
+        }
+
+        const medicine = await Medicine.findOne({
+            _id: req.params.id,
+            userId: req.session.userId
+        }).select("medicineTime startDate endDate");
+
+        if (!medicine) {
+            return res.status(404).send("Medicine not found.");
+        }
+
+        const schedule = validateMedicineSchedule(medicine);
+        if (schedule.error) {
+            return res.status(422).send("The medicine schedule is invalid.");
+        }
+
+        const calendar = createMedicineCalendar(medicine, sessionSecret);
+        res.attachment("medicine-reminder.ics").type("text/calendar").send(calendar);
+    } catch (error) {
+        console.log(error);
+        res.status(500).send("Failed to download medicine calendar.");
+    }
+});
+
 // ================= DELETE MEDICINE =================
 
 app.delete("/deleteMedicine/:id", requireApiAuth, requireCsrfToken, async (req, res) => {
@@ -374,20 +478,11 @@ app.put("/takeMedicine/:id", requireApiAuth, requireCsrfToken, async (req, res) 
             return;
         }
 
-        const today = new Date();
-
-        const year = today.getFullYear();
-
-        const month = String(
-            today.getMonth() + 1
-        ).padStart(2, "0");
-
-        const day = String(
-            today.getDate()
-        ).padStart(2, "0");
-
-        const todayDate =
-            `${year}-${month}-${day}`;
+        const timeZone = req.body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const local = getLocalDateTime(new Date(), timeZone);
+        if (!local) {
+            return res.status(400).json({ error: "A valid time zone is required." });
+        }
 
         const medicine = await Medicine.findOneAndUpdate(
             {
@@ -396,7 +491,7 @@ app.put("/takeMedicine/:id", requireApiAuth, requireCsrfToken, async (req, res) 
             },
             {
                 taken: true,
-                lastTakenDate: todayDate
+                lastTakenDate: local.date
             },
             {
                 new: true
@@ -424,6 +519,7 @@ app.put("/takeMedicine/:id", requireApiAuth, requireCsrfToken, async (req, res) 
 
 if (require.main === module) {
     mongoose.connect(process.env.MONGO_URI)
+        .then(() => ReminderEvent.init())
         .then(() => {
             console.log("MongoDB connected");
 

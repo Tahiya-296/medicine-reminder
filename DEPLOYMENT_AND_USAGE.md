@@ -2,7 +2,7 @@
 
 ## 1. Project overview
 
-Medicine Reminder is a web application for registering an account and keeping a list of medicines with a scheduled time and date range. A signed-in user can view and manage their own medicines and mark a medicine as taken for the current date. The dashboard checks due schedules in the browser and displays a reminder alert.
+Medicine Reminder is a web application for registering an account and managing medicines with a scheduled time and date range. A signed-in user can mark a medicine as taken, view persistent reminder-event history, and export a schedule to a calendar. The browser checks due schedules while the dashboard is open.
 
 ## 2. Technology stack
 
@@ -16,13 +16,13 @@ The pages are served as HTML files by Express. The dashboard uses browser JavaSc
 
 ## 3. Live deployment and access
 
-**Live URL provided for the project:** [https://medicine-reminder-14q4.onrender.com](https://medicine-reminder-14q4.onrender.com)
+**Existing Render service:** [Medicine Reminder on Render](https://medicine-reminder-14q4.onrender.com)
 
-Open the link, choose **Register** if you do not already have an account, then sign in to reach the dashboard. No demo-account credentials are published in this guide.
+Choose **Register** if you do not have an account, then sign in to reach the dashboard. The release is confirmed when the Render service reports the intended Git commit, the protected dashboard redirects visitors to sign in, and the history and calendar routes are present. Use the service's existing database connection and session secret.
 
-The repository contains no Render service manifest, Dockerfile, or Compose file. The source expects `MONGO_URI` and `SESSION_SECRET` to be supplied through the runtime environment; it uses `PORT` when set and otherwise listens on port 3000. The Render service settings and database host are therefore external to this repository and are not described here as verified configuration.
+For a Node service, use `npm ci --omit=dev` as the build command and `node server.js` as the start command. Supply `MONGO_URI` and `SESSION_SECRET` through the runtime environment and set `NODE_ENV=production` on Render. The app uses the assigned `PORT`, with 3000 as its local default.
 
-For local use, install the dependencies, configure `MONGO_URI` and `SESSION_SECRET` in the local environment, then run `node server.js` and open `http://localhost:3000`. Do not place real credentials in this document or commit them to the repository.
+For local use, run `npm ci`, supply a development MongoDB connection and session secret in your local environment, then run `node server.js` and open `http://localhost:3000`. Keep credentials outside version control.
 
 ## 4. User guide
 
@@ -46,21 +46,23 @@ The dashboard contains a medicine form and a list of the signed-in user's medici
 - **Edit:** Select **Edit** on a medicine card. Its values are placed into the form; submit the form to save the update.
 - **Delete:** Select **Delete** and confirm the browser prompt.
 - **Mark as taken:** Select the taken control on the medicine card. The dashboard refreshes and displays the taken state for the current date.
+- **Reminder history:** Open the history panel to see the scheduled time and recorded trigger time. Use **Load older reminders** when more entries are available.
+- **Calendar export:** Use the medicine card's calendar button to download its `.ics` file. In Google Calendar on the web, import the file into the intended calendar. The project owner previously reported seeing the daily recurrence and an alert set to “When event starts.” Device notification delivery remains unverified.
 - **Log out:** Select **Logout**. The server destroys the session and returns to the login page.
 
 The dashboard sends a session CSRF token with its write requests. Medicine names are displayed as text in the browser.
 
 ## 5. MongoDB storage and user-specific access
 
-User accounts and medicine records are stored in MongoDB through Mongoose models. Passwords are hashed with bcrypt before they are saved. Sessions are stored in MongoDB using `connect-mongo`.
+User accounts, medicine records, and reminder events are stored in MongoDB through Mongoose models. Passwords are hashed with bcrypt before they are saved. Sessions are stored in MongoDB using `connect-mongo`. See the [data model and API reference](API_AND_DATA.md) for what each record contains.
 
 When a medicine is created, the server assigns its `userId` from the authenticated session; the frontend does not choose the owner. Listing filters by that owner ID. Update, delete, and mark-as-taken operations match both the medicine ID and the authenticated owner ID. A user who does not own a medicine receives a not-found response for those operations. The schema requires an owner ID for newly saved medicine records.
 
 ## 6. Browser reminder behavior and limits
 
-The dashboard requests the signed-in user's medicines when it loads and checks them again every 30 seconds. It compares the current browser's local date and time with each medicine's date range and scheduled time. If the scheduled time has arrived and the medicine is not marked taken for that date, it calls the browser's `alert()` function. A page-session set prevents the same medicine from repeatedly alerting during that dashboard session.
+The dashboard checks on load and every 30 seconds. When a schedule is due and the medicine has not been marked taken that day, the dashboard asks the API to record the occurrence. The server validates the date and time using the dashboard's time zone. MongoDB reserves one record for each medicine, scheduled date, and time. On a successful first record, the dashboard opens the browser popup.
 
-This mechanism runs in the dashboard page in the browser. It does not dispatch background, email, or SMS notifications. The page must be open and running; a closed, suspended, or offline browser may not show a reminder when expected. The 30-second polling interval and browser scheduling mean the alert is not guaranteed at the exact scheduled second. The in-memory repeat guard resets when the page is reloaded, and no reminder event history is stored. Reminder accuracy has not been formally evaluated.
+The browser must be open and running for the popup mechanism. Polling, network delay, and browser suspension can affect its timing. The current schedule has one time per day. The medicine's latest taken flag and date remain separate from the reminder-event history. See the [three manual timing observations](Project_Evidence/REMINDER_ACCURACY_TEST.md) and the [formal test report](Project_Evidence/FINAL_TEST_REPORT.md) for the scope of the timing evidence.
 
 The current medicine model has one scheduled time and one taken flag/date per medicine. It does not represent multiple daily doses or a dose-by-dose history.
 
@@ -106,9 +108,6 @@ Shows a browser alert titled **Medicine Reminder!** stating, “It is time to ta
 
 ## 8. Known limitations and verification notes
 
-- Reminders depend on the dashboard page running in a browser; there is no server-side scheduler, email, or SMS dispatch.
-- One reminder time and one taken flag/date are modeled per medicine; dose history is not stored.
-- No formal reminder-accuracy evaluation is included in the project.
-- The repository contains no deployment manifest or Docker setup. Runtime environment values and the deployed database host are not available in the source tree.
-- The live URL above was supplied by the project owner. The available web inspection tool could not load it during preparation of this guide, so current availability and live service settings could not be independently verified.
-- The screenshots visibly show interface states and a browser alert; they do not by themselves prove database persistence or API outcomes.
+- The dashboard provides in-page reminders while running. See the [advanced feature status](ADVANCED_FEATURE_STATUS.md) for background delivery and other deferred features.
+- Each medicine has one daily time and one most recent taken date. A reminder record tracks a trigger rather than a dose.
+- The usage screenshots are historical captures of the existing workflow. Automated tests cover persistence, API outcomes, and the export independently.

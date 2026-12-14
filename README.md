@@ -49,6 +49,10 @@ This project provides an easy solution by allowing users to manage their medicin
 - [Formal testing report](Project_Evidence/FINAL_TEST_REPORT.md) and [reminder accuracy observations](Project_Evidence/REMINDER_ACCURACY_TEST.md)
 - [Advanced feature status](ADVANCED_FEATURE_STATUS.md)
 
+## Run the tests
+
+Run `npm test` for the Jest unit and API suite. To run the authenticated dashboard test, install Chromium with `npx playwright install chromium`, then run `npm run test:browser`. Both suites start isolated MongoDB instances. The browser test can also use an existing Chromium executable supplied through `BROWSER_EXECUTABLE_PATH`.
+
 ---
 
 # Basic Workflow
